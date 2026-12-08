@@ -99,6 +99,7 @@ If you would prefer to use different terms, please use the section below instead
 | [@mhmdanas](https://github.com/mhmdanas) | Mohammed Anas | [MIT license] |
 | [@michaelficarra](https://github.com/michaelficarra) | Michael Ficarra | [MIT license] |
 | [@MichaelXavier](https://github.com/MichaelXavier) | Michael Xavier | [MIT license] |
+| [@mikatammi](https://github.com/mikatammi) | Mika Tammi | [MIT license] |
 | [@mikesol](https://github.com/mikesol) | Mike Solomon | [MIT license] |
 | [@milesfrain](https://github.com/milesfrain) | Miles Frain | [MIT license] |
 | [@MiracleBlue](https://github.com/MiracleBlue) | Nicholas Kircher | [MIT license] |
