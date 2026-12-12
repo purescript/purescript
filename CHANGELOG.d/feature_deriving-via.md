@@ -1,4 +1,4 @@
-* Add `derive newtype` clauses and deriving via (#NNNN by @i-am-the-slime, based on #3824 by @kl0tl)
+* Add `derive newtype` clauses and deriving via (#4609 by @i-am-the-slime, based on #3824 by @kl0tl)
 
   Attached `derive` clauses now accept the `newtype` strategy, and both
   attached clauses and standalone declarations can derive an instance via a
