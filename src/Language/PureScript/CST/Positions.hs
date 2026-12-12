@@ -157,8 +157,9 @@ dataMembersRange = \case
   DataAll _ a -> (a, a)
   DataEnumerated _ (Wrapped a _ b) -> (a, b)
 
-deriveClauseRange :: DeriveClause -> TokenRange
-deriveClauseRange (DeriveClause kw classes) = (kw, wrpClose classes)
+deriveClauseRange :: DeriveClause a -> TokenRange
+deriveClauseRange (DeriveClause kw _ classes via) =
+  (kw, maybe (wrpClose classes) (snd . typeRange . snd) via)
 
 declRange :: Declaration a -> TokenRange
 declRange = \case
@@ -177,7 +178,7 @@ declRange = \case
     | otherwise -> start
     where start = classHeadRange hd
   DeclInstanceChain _ a -> (fst . instanceRange $ sepHead a, snd . instanceRange $ sepLast a)
-  DeclDerive _ a _ b -> (a, snd $ instanceHeadRange b)
+  DeclDerive _ a _ b _ -> (a, snd $ instanceHeadRange b)
   DeclKindSignature _ a (Labeled _ _ b) -> (a, snd $ typeRange b)
   DeclSignature _ (Labeled a _ b) -> (nameTok a, snd $ typeRange b)
   DeclValue _ a -> valueBindingFieldsRange a
