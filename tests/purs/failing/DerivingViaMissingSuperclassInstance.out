@@ -1,0 +1,17 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaMissingSuperclassInstance.purs:10:13 - 10:21 (line 10, column 13 - line 10, column 21)
+
+  The instance
+  [33m                   [0m
+  [33m  Data.Ord.Ord Rank[0m
+  [33m                   [0m
+  is derived via another type, but its superclass [33mData.Eq.Eq[0m has no instance for the same type.
+  Superclass instances are not taken from the via type; define or derive the superclass instance too.
+
+while checking the via type [33mDown Int[0m
+  for the instance type [33mRank[0m
+
+See https://github.com/purescript/documentation/blob/master/errors/MissingViaSuperclassInstance.md for more information,
+or to contribute content related to this error.
+

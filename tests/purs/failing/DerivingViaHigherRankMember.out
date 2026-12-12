@@ -1,0 +1,16 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaHigherRankMember.purs:14:12 - 14:17 (line 14, column 12 - line 14, column 17)
+
+  No type class instance was found for
+  [33m                                                                      [0m
+  [33m  Prim.Coerce.Coercible (Array Int -> (forall a. a -> a) -> Array Int)[0m
+  [33m                        (Ints Int -> (forall a. a -> a) -> Ints Int)  [0m
+  [33m                                                                      [0m
+
+while checking the via type [33mArray[0m
+  for the instance type [33mInts[0m
+
+See https://github.com/purescript/documentation/blob/master/errors/NoInstanceFound.md for more information,
+or to contribute content related to this error.
+

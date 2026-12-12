@@ -120,6 +120,10 @@ data SimpleErrorMessage
   | PossiblyInfiniteInstance (Qualified (ProperName 'ClassName)) [SourceType]
   | PossiblyInfiniteCoercibleInstance
   | CannotDerive (Qualified (ProperName 'ClassName)) [SourceType]
+  | CannotDeriveVia (Qualified (ProperName 'ClassName)) [SourceType]
+  | InvalidViaType (Qualified (ProperName 'ClassName)) [SourceType] SourceType
+  | FloatingViaTypeVariables (Qualified (ProperName 'ClassName)) [SourceType] SourceType (NEL.NonEmpty Text)
+  | MissingViaSuperclassInstance (Qualified (ProperName 'ClassName)) (Qualified (ProperName 'ClassName)) [SourceType]
   | InvalidDerivedInstance (Qualified (ProperName 'ClassName)) [SourceType] Int
   | ExpectedTypeConstructor (Qualified (ProperName 'ClassName)) [SourceType] SourceType
   | InvalidNewtypeInstance (Qualified (ProperName 'ClassName)) [SourceType]
@@ -296,6 +300,10 @@ errorCode em = case unwrapErrorMessage em of
   PossiblyInfiniteInstance{} -> "PossiblyInfiniteInstance"
   PossiblyInfiniteCoercibleInstance -> "PossiblyInfiniteCoercibleInstance"
   CannotDerive{} -> "CannotDerive"
+  CannotDeriveVia{} -> "CannotDeriveVia"
+  InvalidViaType{} -> "InvalidViaType"
+  FloatingViaTypeVariables{} -> "FloatingViaTypeVariables"
+  MissingViaSuperclassInstance{} -> "MissingViaSuperclassInstance"
   InvalidNewtypeInstance{} -> "InvalidNewtypeInstance"
   MissingNewtypeSuperclassInstance{} -> "MissingNewtypeSuperclassInstance"
   UnverifiableSuperclassInstance{} -> "UnverifiableSuperclassInstance"
@@ -477,6 +485,10 @@ onTypesInErrorMessageM f (ErrorMessage hints simple) = ErrorMessage <$> traverse
   gSimple (OverlappingInstances cl ts insts) = OverlappingInstances cl <$> traverse f ts <*> traverse (traverse $ bitraverse f pure) insts
   gSimple (PossiblyInfiniteInstance cl ts) = PossiblyInfiniteInstance cl <$> traverse f ts
   gSimple (CannotDerive cl ts) = CannotDerive cl <$> traverse f ts
+  gSimple (CannotDeriveVia cl ts) = CannotDeriveVia cl <$> traverse f ts
+  gSimple (InvalidViaType cl ts ty) = InvalidViaType cl <$> traverse f ts <*> f ty
+  gSimple (FloatingViaTypeVariables cl ts ty vs) = FloatingViaTypeVariables cl <$> traverse f ts <*> f ty <*> pure vs
+  gSimple (MissingViaSuperclassInstance su cl ts) = MissingViaSuperclassInstance su cl <$> traverse f ts
   gSimple (InvalidNewtypeInstance cl ts) = InvalidNewtypeInstance cl <$> traverse f ts
   gSimple (MissingNewtypeSuperclassInstance cl1 cl2 ts) = MissingNewtypeSuperclassInstance cl1 cl2 <$> traverse f ts
   gSimple (UnverifiableSuperclassInstance cl1 cl2 ts) = UnverifiableSuperclassInstance cl1 cl2 <$> traverse f ts
@@ -496,6 +508,7 @@ onTypesInErrorMessageM f (ErrorMessage hints simple) = ErrorMessage <$> traverse
   gHint (ErrorUnifyingTypes t1 t2) = ErrorUnifyingTypes <$> f t1 <*> f t2
   gHint (ErrorCheckingType e t) = ErrorCheckingType e <$> f t
   gHint (ErrorCheckingKind t k) = ErrorCheckingKind <$> f t <*> f k
+  gHint (ErrorCheckingViaType v t) = ErrorCheckingViaType <$> f v <*> f t
   gHint (ErrorInferringKind t) = ErrorInferringKind <$> f t
   gHint (ErrorInApplication e1 t1 e2) = ErrorInApplication e1 <$> f t1 <*> pure e2
   gHint (ErrorInInstance cl ts) = ErrorInInstance cl <$> traverse f ts
@@ -987,6 +1000,48 @@ prettyPrintSingleError (PPEOptions codeColor full level showDocs relPath fileCon
                 , Box.vcat Box.left (map prettyTypeAtom ts)
                 ]
             , line "since instances of this type class are not derivable."
+            ]
+    renderSimpleErrorMessage (CannotDeriveVia nm ts) =
+      paras [ line "Cannot derive the type class instance"
+            , markCodeBox $ indent $ Box.hsep 1 Box.left
+                [ line (showQualified runProperName nm)
+                , Box.vcat Box.left (map prettyTypeAtom ts)
+                ]
+            , line $ case nm of
+                _ | null ts -> "via another type, since the type class has no type arguments."
+                Qualified (ByModuleName mn) _ | isBuiltinModuleName mn -> "via another type, since instances of this type class are solved by the compiler."
+                _ -> "via another type, since instances of this type class depend on the structure of the type rather than its representation."
+            ]
+    renderSimpleErrorMessage (MissingViaSuperclassInstance su cl ts) =
+      paras [ line "The instance"
+            , markCodeBox $ indent $ Box.hsep 1 Box.left
+                [ line (showQualified runProperName cl)
+                , Box.vcat Box.left (map prettyTypeAtom ts)
+                ]
+            , line $ "is derived via another type, but its superclass " <> markCode (showQualified runProperName su) <> " has no instance for the same type."
+            , line "Superclass instances are not taken from the via type; define or derive the superclass instance too."
+            ]
+    renderSimpleErrorMessage (InvalidViaType nm ts ty) =
+      paras [ line "Cannot derive the type class instance"
+            , markCodeBox $ indent $ Box.hsep 1 Box.left
+                [ line (showQualified runProperName nm)
+                , Box.vcat Box.left (map prettyTypeAtom ts)
+                ]
+            , line "via the type"
+            , markCodeBox $ indent $ prettyType ty
+            , line "since a via type cannot be quantified or constrained."
+            ]
+    renderSimpleErrorMessage (FloatingViaTypeVariables nm ts ty vs) =
+      paras [ line "Cannot derive the type class instance"
+            , markCodeBox $ indent $ Box.hsep 1 Box.left
+                [ line (showQualified runProperName nm)
+                , Box.vcat Box.left (map prettyTypeAtom ts)
+                ]
+            , line "via the type"
+            , markCodeBox $ indent $ prettyType ty
+            , line $ case vs of
+                v NEL.:| [] -> "since the type variable " <> markCode v <> " does not appear in the type the instance is for."
+                _ -> "since the type variables " <> T.intercalate ", " (map markCode (NEL.toList vs)) <> " do not appear in the type the instance is for."
             ]
     renderSimpleErrorMessage (InvalidNewtypeInstance nm ts) =
       paras [ line "Cannot derive newtype instance for"
@@ -1493,6 +1548,15 @@ prettyPrintSingleError (PPEOptions codeColor full level showDocs relPath fileCon
                                  ]
             , Box.moveRight 2 $ Box.hsep 1 Box.top [ line "has kind"
                                                    , markCodeBox $ typeAsBox prettyDepth kd
+                                                   ]
+            ]
+    renderHint (ErrorCheckingViaType via ty) detail =
+      paras [ detail
+            , Box.hsep 1 Box.top [ line "while checking the via type"
+                                 , markCodeBox $ typeAsBox prettyDepth via
+                                 ]
+            , Box.moveRight 2 $ Box.hsep 1 Box.top [ line "for the instance type"
+                                                   , markCodeBox $ typeAsBox prettyDepth ty
                                                    ]
             ]
     renderHint (ErrorInferringKind ty) detail =

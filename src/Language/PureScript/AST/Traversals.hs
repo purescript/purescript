@@ -18,7 +18,7 @@ import Data.Map qualified as M
 import Data.Set qualified as S
 
 import Language.PureScript.AST.Binders (Binder(..), binderNames)
-import Language.PureScript.AST.Declarations (CaseAlternative(..), DataConstructorDeclaration(..), Declaration(..), DoNotationElement(..), Expr(..), Guard(..), GuardedExpr(..), TypeDeclarationData(..), TypeInstanceBody(..), pattern ValueDecl, ValueDeclarationData(..), mapTypeInstanceBody, traverseTypeInstanceBody)
+import Language.PureScript.AST.Declarations (CaseAlternative(..), DataConstructorDeclaration(..), Declaration(..), DoNotationElement(..), Expr(..), Guard(..), GuardedExpr(..), TypeDeclarationData(..), TypeInstanceBody(..), pattern ValueDecl, ValueDeclarationData(..), instanceBodyTypes, mapTypeInstanceBody, traverseTypeInstanceBody)
 import Language.PureScript.AST.Literals (Literal(..))
 import Language.PureScript.Names (pattern ByNullSourcePos, Ident)
 import Language.PureScript.Traversals (sndM, sndM', thirdM)
@@ -684,8 +684,8 @@ accumTypes f = everythingOnValues mappend forDecls forValues forBinders (const m
   forDecls (TypeClassDeclaration _ _ args implies _ _) =
     foldMap (foldMap (foldMap f)) args <>
     foldMap (foldMap f . constraintArgs) implies
-  forDecls (TypeInstanceDeclaration _ _ _ _ _ cs _ tys _) =
-    foldMap (foldMap f . constraintArgs) cs <> foldMap f tys
+  forDecls (TypeInstanceDeclaration _ _ _ _ _ cs _ tys body) =
+    foldMap (foldMap f . constraintArgs) cs <> foldMap f tys <> foldMap f (instanceBodyTypes body)
   forDecls (TypeSynonymDeclaration _ _ args ty) =
     foldMap (foldMap f . snd) args <>
     f ty

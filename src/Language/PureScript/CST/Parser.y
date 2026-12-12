@@ -122,6 +122,7 @@ import Language.PureScript.PSString (PSString)
   'then'             { SourceToken _ (TokLowerName [] "then") }
   'true'             { SourceToken _ (TokLowerName [] "true") }
   'type'             { SourceToken _ (TokLowerName [] "type") }
+  'via'              { SourceToken _ (TokLowerName [] "via") }
   'where'            { SourceToken _ (TokLowerName [] "where") }
   '(->)'             { SourceToken _ (TokSymbolArr _) }
   '(..)'             { SourceToken _ (TokSymbolName [] "..") }
@@ -195,6 +196,7 @@ qualIdent :: { QualifiedName Ident }
   | 'nominal' {% toQualifiedName Ident $1 }
   | 'representational' {% toQualifiedName Ident $1 }
   | 'phantom' {% toQualifiedName Ident $1 }
+  | 'via' {% toQualifiedName Ident $1 }
 
 ident :: { Name Ident }
   : LOWER {% toName Ident $1 }
@@ -204,6 +206,7 @@ ident :: { Name Ident }
   | 'nominal' {% toName Ident $1 }
   | 'representational' {% toName Ident $1 }
   | 'phantom' {% toName Ident $1 }
+  | 'via' {% toName Ident $1 }
 
 qualOp :: { QualifiedOpName }
   : OPERATOR {% qualifiedOpName <\$> toQualifiedName N.OpName $1 }
@@ -261,6 +264,7 @@ label :: { Label }
   | 'then' { toLabel $1 }
   | 'true' { toLabel $1 }
   | 'type' { toLabel $1 }
+  | 'via' { toLabel $1 }
   | 'where' { toLabel $1 }
 
 hole :: { Name Ident }
@@ -672,8 +676,9 @@ decl :: { Declaration () }
   | 'data' properName '::' type {% checkNoWildcards $4 *> pure (DeclKindSignature () $1 (Labeled (getProperName $2) $3 $4)) }
   | 'newtype' properName '::' type {% checkNoWildcards $4 *> pure (DeclKindSignature () $1 (Labeled (getProperName $2) $3 $4)) }
   | 'type' properName '::' type {% checkNoWildcards $4 *> pure (DeclKindSignature () $1 (Labeled (getProperName $2) $3 $4)) }
-  | 'derive' instHead { DeclDerive () $1 Nothing $2 }
-  | 'derive' 'newtype' instHead { DeclDerive () $1 (Just $2) $3 }
+  | 'derive' instHead { DeclDerive () $1 Nothing $2 Nothing }
+  | 'derive' 'newtype' instHead { DeclDerive () $1 (Just $2) $3 Nothing }
+  | 'derive' 'via' type instHead {% checkNoWildcards $3 *> pure (DeclDerive () $1 Nothing $4 (Just ($2, $3))) }
   | ident '::' type { DeclSignature () (Labeled $1 $2 $3) }
   | ident manyOrEmpty(binderAtom) guardedDecl { DeclValue () (ValueBindingFields $1 $2 $3) }
   | fixity { DeclFixity () $1 }
@@ -681,8 +686,10 @@ decl :: { Declaration () }
   | 'foreign' 'import' 'data' properName '::' type { DeclForeign () $1 $2 (ForeignData $3 (Labeled (getProperName $4) $5 $6)) }
   | 'type' 'role' properName many(role) { DeclRole () $1 $2 (getProperName $3) $4 }
 
-deriveClause :: { DeriveClause }
-  : 'derive' '(' sep(deriveClass, ',') ')' { DeriveClause $1 (Wrapped $2 $3 $4) }
+deriveClause :: { DeriveClause () }
+  : 'derive' '(' sep(deriveClass, ',') ')' { DeriveClause $1 Nothing (Wrapped $2 $3 $4) Nothing }
+  | 'derive' 'newtype' '(' sep(deriveClass, ',') ')' { DeriveClause $1 (Just $2) (Wrapped $3 $4 $5) Nothing }
+  | 'derive' '(' sep(deriveClass, ',') ')' 'via' type {% checkNoWildcards $6 *> pure (DeriveClause $1 Nothing (Wrapped $2 $3 $4) (Just ($5, $6))) }
 
 deriveClass :: { DeriveClass }
   : qualProperName { DeriveClass (getQualifiedProperName $1) }

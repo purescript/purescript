@@ -215,7 +215,7 @@ flattenDeclaration = \case
     flattenClassHead a <>
     foldMap (\(c, d) -> pure c <> foldMap (flattenLabeled flattenName flattenType) d) b
   DeclInstanceChain _ a -> flattenSeparated flattenInstance a
-  DeclDerive _ a b c -> pure a <> foldMap pure b <> flattenInstanceHead c
+  DeclDerive _ a b c d -> pure a <> foldMap pure b <> foldMap (\(v, t) -> pure v <> flattenType t) d <> flattenInstanceHead c
   DeclKindSignature _ a b -> pure a <> flattenLabeled flattenName flattenType b
   DeclSignature _ a -> flattenLabeled flattenName flattenType a
   DeclFixity _ a -> flattenFixityFields a
@@ -228,10 +228,12 @@ flattenDeclaration = \case
   flattenDeriveClass (DeriveClass cls) =
     flattenQualifiedName cls
 
-  flattenDeriveClause :: DeriveClause -> DList SourceToken
-  flattenDeriveClause (DeriveClause kw classes) =
+  flattenDeriveClause :: DeriveClause a -> DList SourceToken
+  flattenDeriveClause (DeriveClause kw new classes via) =
     pure kw <>
-    flattenWrapped (flattenSeparated flattenDeriveClass) classes
+    foldMap pure new <>
+    flattenWrapped (flattenSeparated flattenDeriveClass) classes <>
+    foldMap (\(v, t) -> pure v <> flattenType t) via
 
 flattenQualifiedName :: QualifiedName a -> DList SourceToken
 flattenQualifiedName = pure . qualTok

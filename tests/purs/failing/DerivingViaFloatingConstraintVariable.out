@@ -1,0 +1,22 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaFloatingConstraintVariable.purs:13:13 - 13:20 (line 13, column 13 - line 13, column 20)
+
+  Cannot derive the type class instance
+  [33m                  [0m
+  [33m  Data.Eq.Eq Flags[0m
+  [33m                  [0m
+  via the type
+  [33m         [0m
+  [33m  Array a[0m
+  [33m         [0m
+  since the type variable [33ma[0m does not appear in the type the instance is for.
+
+in type class instance
+[33m                  [0m
+[33m  Data.Eq.Eq Flags[0m
+[33m                  [0m
+
+See https://github.com/purescript/documentation/blob/master/errors/FloatingViaTypeVariables.md for more information,
+or to contribute content related to this error.
+

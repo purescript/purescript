@@ -1,0 +1,18 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaNullaryClass.purs:8:1 - 8:33 (line 8, column 1 - line 8, column 33)
+
+  Cannot derive the type class instance
+  [33m               [0m
+  [33m  Main.Nullary [0m
+  [33m               [0m
+  via another type, since the type class has no type arguments.
+
+in type class instance
+[33m               [0m
+[33m  Main.Nullary [0m
+[33m               [0m
+
+See https://github.com/purescript/documentation/blob/master/errors/CannotDeriveVia.md for more information,
+or to contribute content related to this error.
+

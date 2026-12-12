@@ -497,13 +497,11 @@ convertDeclaration fileName decl = case decl of
           (convertType fileName <$> args)
           (AST.ExplicitInstance $ goInstanceBinding <$> maybe [] (NE.toList . snd) bd)
     uncurry goInst <$> zip [0..] (toList insts)
-  DeclDerive _ _ new (InstanceHead kw nameSep ctrs cls args) -> do
+  DeclDerive _ _ new (InstanceHead kw nameSep ctrs cls args) via -> do
     let
       chainId = mkChainId fileName $ startSourcePos kw
       name' = mkPartialInstanceName nameSep cls args
-      instTy
-        | isJust new = AST.NewtypeInstance
-        | otherwise = AST.DerivedInstance
+      instTy = convertDeriveStrategy fileName new via
       clsAnn = findInstanceAnn cls args
     pure $ AST.TypeInstanceDeclaration ann clsAnn chainId 0 name'
       (convertConstraint False fileName <$> maybe [] (toList . fst) ctrs)
@@ -607,22 +605,35 @@ convertDeclaration fileName decl = case decl of
 convertDeriveClauses
   :: String
   -> N.ProperName 'N.TypeName
-  -> [DeriveClause]
+  -> [DeriveClause a]
   -> [AST.Declaration]
 convertDeriveClauses fileName tyName = concatMap go
   where
-  go (DeriveClause _ (Wrapped _ classes _)) = map convertClass (toList classes)
-  convertClass (DeriveClass cls) =
+  go (DeriveClause _ new (Wrapped _ classes _) via) =
+    map (convertClass (convertDeriveStrategy fileName new via)) (toList classes)
+  convertClass body (DeriveClass cls) =
     AST.TypeInstanceDeclaration clsAnn clsAnn chainId 0 (Left genName)
       []
       (qualified cls)
       [tyCon]
-      AST.DerivedInstance
+      body
     where
     clsAnn = uncurry (sourceAnnCommented fileName) (qualRange cls)
     chainId = mkChainId fileName (Pos.spanStart (fst clsAnn))
     tyCon = T.TypeConstructor clsAnn (N.Qualified N.ByNullSourcePos tyName)
     genName = genInstanceName cls (N.runProperName tyName)
+
+-- | The body of a derived instance: @newtype@ and @via@ select the derivation
+-- strategy, otherwise the class must be one the compiler knows how to derive.
+convertDeriveStrategy
+  :: String
+  -> Maybe SourceToken
+  -> Maybe (SourceToken, Type a)
+  -> AST.TypeInstanceBody
+convertDeriveStrategy fileName new via
+  | Just (_, viaTy) <- via = AST.ViaInstance (convertType fileName viaTy)
+  | isJust new = AST.NewtypeInstance
+  | otherwise = AST.DerivedInstance
 
 genInstanceName :: QualifiedName (N.ProperName 'N.ClassName) -> Text.Text -> Text.Text
 genInstanceName cls typeArgs = Text.take 25 (className <> typeArgs)
