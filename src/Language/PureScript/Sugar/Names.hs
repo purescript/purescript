@@ -210,7 +210,7 @@ renameInModule imports (Module modSS coms mn decls exps) =
         <$> updateConstraints cs
         <*> updateClassName cn ss
         <*> traverse updateTypesEverywhere ts
-        <*> pure ds
+        <*> traverseInstanceBodyTypes updateTypesEverywhere ds
   updateDecl bound (KindDeclaration sa kindFor name ty) =
     fmap (bound,) $
       KindDeclaration sa kindFor name

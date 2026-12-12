@@ -17,22 +17,25 @@ import Data.Map qualified as M
 import Data.These (These(..), mergeTheseWith, these)
 
 import Control.Monad.Supply.Class (MonadSupply)
-import Language.PureScript.AST (Binder(..), CaseAlternative(..), ErrorMessageHint(..), Expr(..), InstanceDerivationStrategy(..), Literal(..), SourceSpan, nullSourceSpan)
+import Language.PureScript.AST (Binder(..), CaseAlternative(..), ErrorMessageHint(..), Expr(..), InstanceDerivationStrategy(..), Literal(..), SourceSpan, WhereProvenance(..), nullSourceSpan, pattern ValueDecl)
 import Language.PureScript.AST.Utils (UnwrappedTypeConstructor(..), lam, lamCase, lamCase2, mkBinder, mkCtor, mkCtorBinder, mkLit, mkRef, mkVar, unguarded, unwrapTypeConstructor, utcQTyCon)
 import Language.PureScript.Constants.Libs qualified as Libs
 import Language.PureScript.Constants.Prim qualified as Prim
 import Language.PureScript.Crash (internalError)
-import Language.PureScript.Environment (DataDeclType(..), Environment(..), FunctionalDependency(..), TypeClassData(..), TypeKind(..), kindType, (-:>))
-import Language.PureScript.Errors (MultipleErrors, SimpleErrorMessage(..), addHint, errorMessage, internalCompilerError)
+import Language.PureScript.Environment (DataDeclType(..), Environment(..), FunctionalDependency(..), NameKind(..), TypeClassData(..), TypeKind(..), dictTypeName, kindType, (-:>))
+import Language.PureScript.Errors (ErrorMessage(..), MultipleErrors(..), SimpleErrorMessage(..), addHint, errorMessage, internalCompilerError, onErrorMessages, rethrow, withPosition, withoutPosition)
 import Language.PureScript.Label (Label(..))
 import Language.PureScript.Names (pattern ByNullSourcePos, Ident(..), ModuleName(..), Name(..), ProperName(..), ProperNameType(..), Qualified(..), QualifiedBy(..), coerceProperName, freshIdent, qualify)
 import Language.PureScript.PSString (PSString, mkString)
 import Language.PureScript.Sugar.TypeClasses (superClassDictionaryNames)
-import Language.PureScript.TypeChecker.Entailment (InstanceContext, findDicts)
-import Language.PureScript.TypeChecker.Monad (CheckState, getEnv, getTypeClassDictionaries, unsafeCheckCurrentModule)
+import Language.PureScript.TypeChecker.Entailment (InstanceContext, SolverOptions(..), entails, findDicts)
+import Language.PureScript.TypeChecker.Kinds (checkKind, inferKind)
+import Language.PureScript.TypeChecker.Monad (CheckState(..), getEnv, getTypeClassDictionaries, rethrowWithPositionTC, unsafeCheckCurrentModule, withErrorMessageHint)
+import Language.PureScript.TypeChecker.Skolems (newSkolemConstant, newSkolemScope)
 import Language.PureScript.TypeChecker.Synonyms (replaceAllTypeSynonyms)
+import Language.PureScript.TypeChecker.Unify (substituteType)
 import Language.PureScript.TypeClassDictionaries (TypeClassDictionaryInScope(..))
-import Language.PureScript.Types (Constraint(..), pattern REmptyKinded, SourceType, Type(..), completeBinderList, eqType, everythingOnTypes, replaceAllTypeVars, srcTypeVar, usedTypeVariables)
+import Language.PureScript.Types (Constraint(..), pattern REmptyKinded, SourceType, Type(..), completeBinderList, eqType, eraseKindApps, everythingOnTypes, getAnnForType, replaceAllTypeVars, replaceTypeVars, srcConstraint, srcKindApp, srcTypeApp, srcTypeConstructor, srcTypeVar, usedTypeVariables)
 
 -- | Extract the name of the newtype appearing in the last type argument of
 -- a derived newtype instance.
@@ -66,16 +69,17 @@ deriveInstance instType className strategy = do
     note (errorMessage . UnknownName $ fmap TyClassName className) $
       className `M.lookup` typeClasses env
 
+  let superclassInstances = flip map typeClassSuperclasses $ \(Constraint _ superclass _ suTyArgs _) ->
+        (superclass, map (replaceAllTypeVars (zip (map fst typeClassArguments) tys)) suTyArgs)
+  let superclassesDicts = map (lam UnusedIdent . uncurry DeferredDictionary) superclassInstances
+  let superclasses = map mkString (superClassDictionaryNames typeClassSuperclasses) `zip` superclassesDicts
+
   case strategy of
     KnownClassStrategy -> let
       unaryClass :: (UnwrappedTypeConstructor -> m [(PSString, Expr)]) -> m Expr
       unaryClass f = case tys of
         [ty] -> case unwrapTypeConstructor ty of
-          Just utc | mn == utcModuleName utc -> do
-            let superclassesDicts = flip map typeClassSuperclasses $ \(Constraint _ superclass _ suTyArgs _) ->
-                  let tyArgs = map (replaceAllTypeVars (zip (map fst typeClassArguments) tys)) suTyArgs
-                  in lam UnusedIdent (DeferredDictionary superclass tyArgs)
-            let superclasses = map mkString (superClassDictionaryNames typeClassSuperclasses) `zip` superclassesDicts
+          Just utc | mn == utcModuleName utc ->
             App (Constructor nullSourceSpan ctorName) . mkLit . ObjectLiteral . (++ superclasses) <$> f utc
           _ -> throwError . errorMessage $ ExpectedTypeConstructor className tys ty
         _ -> throwError . errorMessage $ InvalidDerivedInstance className tys 1
@@ -106,6 +110,140 @@ deriveInstance instType className strategy = do
               -> deriveNewtypeInstance className tys utc
               | otherwise -> throwError . errorMessage $ ExpectedTypeConstructor className tys (last tys)
         _ -> throwError . errorMessage $ InvalidNewtypeInstance className tys
+
+    ViaStrategy viaType -> deriveViaInstance instType instUtc className superclassInstances superclasses viaType
+
+-- | Derives an instance from the instance of a representationally equal via
+-- type. Each member is taken from the via type's dictionary, which is sound
+-- when the member types are coercible, while superclass instances are solved
+-- for the instance type itself, so that they agree with its other instances.
+deriveViaInstance
+  :: forall m
+   . MonadError MultipleErrors m
+  => MonadState CheckState m
+  => MonadSupply m
+  => MonadWriter MultipleErrors m
+  => SourceType
+  -> UnwrappedTypeConstructor
+  -> Qualified (ProperName 'ClassName)
+  -> [(Qualified (ProperName 'ClassName), [SourceType])]
+  -> [(PSString, Expr)]
+  -> SourceType
+  -> m Expr
+deriveViaInstance instType dictionary@UnwrappedTypeConstructor{..} className superclassInstances superclasses viaType = do
+  tys <- traverse replaceAllTypeSynonyms utcArgs
+  (_, kindNames, argNames, ctors) <- lookupTypeDecl utcModuleName utcTyCon
+  record <- case ctors of
+    [(_, [record])] -> pure record
+    _ -> internalError "deriveViaInstance: dictionary type is not a newtype"
+  let membersFor args = filter ((`notElem` superclassNames) . fst) . fromMaybe [] . (objectType >=> decomposeRec) $
+        replaceAllTypeVars (zip (map fst argNames) args <> zip kindNames utcKindArgs) record
+  viaDictionary <- freshIdent "via"
+  let boundViaType = replaceAllTypeVars instanceSkolems viaType
+  (viaTys, members) <- withErrorMessageHint (ErrorCheckingViaType boundViaType (eraseKindApps (last utcArgs))) . rethrowWithPositionTC viaSpan $ do
+    viaType' <- replaceAllTypeSynonyms boundViaType
+    when (isQualifiedType viaType') $
+      throwError . errorMessage $ InvalidViaType className (map eraseKindApps utcArgs) viaType
+    viaType'' <- atViaType $ checkViaKind (last tys) viaType'
+    let viaTys = init tys ++ [viaType'']
+    solve className viaTys
+    members <- for (zip (membersFor tys) (membersFor viaTys)) $ \((Label member, memberType), (_, viaMemberType)) -> do
+      checkCoercible viaMemberType memberType
+      pure (member, TypedValue False (Accessor member (mkVar viaDictionary)) memberType)
+    traverse_ checkSuperclassInstance superclassInstances
+    pure (viaTys, members)
+  pure
+    . Let FromLet [ValueDecl (viaSpan, []) viaDictionary Private [] . unguarded $ TypedValue True (DeferredDictionary className viaTys) (dictionaryType viaTys)]
+    . App (Constructor nullSourceSpan (coerceProperName <$> utcQTyCon dictionary))
+    . mkLit
+    $ ObjectLiteral (superclasses ++ members)
+  where
+  viaSpan = fst (getAnnForType viaType)
+
+  superclassNames = map (Label . fst) superclasses
+
+  -- The instance's type variables arrive here as skolems, while the via type
+  -- still mentions them by name.
+  instanceSkolems = everythingOnTypes (++) skolemByName instType
+  skolemByName = \case
+    skolem@(Skolem _ name _ _ _) -> [(name, skolem)]
+    _ -> []
+
+  dictionaryType args =
+    foldl srcTypeApp (foldl srcKindApp (srcTypeConstructor (utcQTyCon dictionary)) utcKindArgs) args
+
+  -- Checking the via type against the instance type's kind, rather than
+  -- comparing inferred kinds, instantiates kind-polymorphic via types.
+  checkViaKind :: SourceType -> SourceType -> m SourceType
+  checkViaKind ty via = do
+    (_, kind) <- inferKind ty
+    via' <- checkKind via kind
+    substitution <- gets checkSubstitution
+    pure (substituteType substitution via')
+
+  -- Superclass instances are solved for the instance type, so a missing one is
+  -- reported here rather than as an unsolved constraint in generated code.
+  checkSuperclassInstance :: (Qualified (ProperName 'ClassName), [SourceType]) -> m ()
+  checkSuperclassInstance (superclass, args) =
+    solve superclass args `catchError` \errors ->
+      if any (isMissing . errorMessageSimple) (runMultipleErrors errors)
+        then throwError . errorMessage $ MissingViaSuperclassInstance superclass className (map eraseKindApps utcArgs)
+        else throwError errors
+    where
+    -- Only the superclass instance itself is missing; an unsolved constraint of
+    -- an existing superclass instance is reported as it is.
+    isMissing = \case
+      NoInstanceFound Constraint{..} _ _ ->
+        constraintClass == superclass && and (zipWith eqType constraintArgs args)
+      _ -> False
+    errorMessageSimple (ErrorMessage _ simple) = simple
+
+  -- Solving the via instance and superclass instances here, in the instance's
+  -- context, reports a missing instance against the via type rather than
+  -- against the generated dictionary.
+  solve :: Qualified (ProperName 'ClassName) -> [SourceType] -> m ()
+  solve cls args = do
+    dictionaries <- getTypeClassDictionaries
+    void . flip evalStateT M.empty . runWriterT $
+      entails (SolverOptions False False) (srcConstraint cls [] args Nothing) dictionaries []
+
+  -- Errors from kind checking carry the positions of the kinds involved, which
+  -- are less useful than the position of the via type.
+  atViaType :: m a -> m a
+  atViaType = rethrow (onErrorMessages (withPosition viaSpan . withoutPosition))
+
+  isQualifiedType = \case
+    ForAll{} -> True
+    ConstrainedType{} -> True
+    KindedType _ ty _ -> isQualifiedType ty
+    _ -> False
+
+  -- Member types are compared under the same fresh skolems for their type
+  -- variables, with constraints standing for their dictionary arguments. Errors
+  -- mention the member types as declared rather than in that encoding.
+  checkCoercible :: SourceType -> SourceType -> m ()
+  checkCoercible via ty = rethrow (onErrorMessages (mapHints showMemberTypes)) $ go via ty
+    where
+    go = curry $ \case
+      (ForAll _ _ name kind via' _, ForAll _ _ _ _ ty' _) -> do
+        skolem <- Skolem (getAnnForType viaType) name kind <$> newSkolemConstant <*> newSkolemScope
+        go (replaceTypeVars name skolem via') (replaceTypeVars name skolem ty')
+      (ConstrainedType _ constraint via', ConstrainedType _ constraint' ty') ->
+        go (constraintDictionary constraint -:> via') (constraintDictionary constraint' -:> ty')
+      (via', ty') ->
+        void . flip evalStateT M.empty . runWriterT $
+          entails (SolverOptions False False) (coercible via' ty') M.empty []
+
+    showMemberTypes = \case
+      ErrorSolvingConstraint Constraint{ constraintClass = Prim.Coercible } -> ErrorSolvingConstraint (coercible (eraseKindApps via) (eraseKindApps ty))
+      hint -> hint
+
+    mapHints f (ErrorMessage hints simple) = ErrorMessage (map f hints) simple
+
+  coercible a b = srcConstraint Prim.Coercible [kindType] [a, b] Nothing
+
+  constraintDictionary Constraint{..} =
+    foldl srcTypeApp (foldl srcKindApp (srcTypeConstructor (coerceProperName . dictTypeName <$> constraintClass)) constraintKindArgs) constraintArgs
 
 deriveNewtypeInstance
   :: forall m

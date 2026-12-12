@@ -11,6 +11,7 @@ import Protolude.Exceptions (hush)
 
 import Codec.Serialise (Serialise)
 import Control.DeepSeq (NFData)
+import Data.Functor.Const (Const(..))
 import Data.Functor.Identity (Identity(..))
 
 import Data.Aeson.TH (Options(..), SumEncoding(..), defaultOptions, deriveJSON)
@@ -70,6 +71,7 @@ data ErrorMessageHint
   | ErrorCheckingAccessor Expr PSString
   | ErrorCheckingType Expr SourceType
   | ErrorCheckingKind SourceType SourceType
+  | ErrorCheckingViaType SourceType SourceType
   | ErrorCheckingGuard
   | ErrorInferringType Expr
   | ErrorInferringKind SourceType
@@ -462,6 +464,8 @@ pattern TypeFixityDeclaration sa fixity name op = FixityDeclaration sa (Right (T
 data InstanceDerivationStrategy
   = KnownClassStrategy
   | NewtypeStrategy
+  | ViaStrategy SourceType
+  -- ^ Derive the instance by reusing the dictionary of the given type
   deriving (Show, Generic, NFData)
 
 -- | The members of a type class instance declaration
@@ -470,12 +474,24 @@ data TypeInstanceBody
   -- ^ This is a derived instance
   | NewtypeInstance
   -- ^ This is an instance derived from a newtype
+  | ViaInstance SourceType
+  -- ^ This is an instance derived via the given type
   | ExplicitInstance [Declaration]
   -- ^ This is a regular (explicit) instance
   deriving (Show, Generic, NFData)
 
 mapTypeInstanceBody :: ([Declaration] -> [Declaration]) -> TypeInstanceBody -> TypeInstanceBody
 mapTypeInstanceBody f = runIdentity . traverseTypeInstanceBody (Identity . f)
+
+-- | The types referenced directly by a 'TypeInstanceBody': the via type of a
+-- via instance, and none otherwise.
+instanceBodyTypes :: TypeInstanceBody -> [SourceType]
+instanceBodyTypes = getConst . traverseInstanceBodyTypes (Const . pure)
+
+-- | Traverse the types referenced directly by a 'TypeInstanceBody'.
+traverseInstanceBodyTypes :: (Applicative f) => (SourceType -> f SourceType) -> TypeInstanceBody -> f TypeInstanceBody
+traverseInstanceBodyTypes f (ViaInstance ty) = ViaInstance <$> f ty
+traverseInstanceBodyTypes _ other = pure other
 
 -- | A traversal for TypeInstanceBody
 traverseTypeInstanceBody :: (Applicative f) => ([Declaration] -> f [Declaration]) -> TypeInstanceBody -> f TypeInstanceBody

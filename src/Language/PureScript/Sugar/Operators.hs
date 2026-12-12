@@ -383,7 +383,8 @@ updateTypes goType = (goDecl, goExpr, goBinder)
   goDecl (TypeInstanceDeclaration sa@(ss, _) na ch idx name cs className tys impls) = do
     cs' <- traverse (overConstraintArgs (traverse (goType' ss))) cs
     tys' <- traverse (goType' ss) tys
-    return $ TypeInstanceDeclaration sa na ch idx name cs' className tys' impls
+    impls' <- traverseInstanceBodyTypes (goType' ss) impls
+    return $ TypeInstanceDeclaration sa na ch idx name cs' className tys' impls'
   goDecl (TypeSynonymDeclaration sa@(ss, _) name args ty) =
     TypeSynonymDeclaration sa name
       <$> traverse (traverse (traverse (goType' ss))) args

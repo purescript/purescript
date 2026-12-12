@@ -213,6 +213,7 @@ desugarDecl mn exps = go
     let explicitOrNot = case body of
           DerivedInstance -> Left $ DerivedInstancePlaceholder className KnownClassStrategy
           NewtypeInstance -> Left $ DerivedInstancePlaceholder className NewtypeStrategy
+          ViaInstance viaTy -> Left $ DerivedInstancePlaceholder className (ViaStrategy viaTy)
           ExplicitInstance members -> Right members
     dictDecl <- case explicitOrNot of
       Right members

@@ -31,7 +31,7 @@ import Language.PureScript.AST
 import Language.PureScript.AST.Declarations.ChainId (ChainId)
 import Language.PureScript.Constants.Libs qualified as Libs
 import Language.PureScript.Crash (internalError)
-import Language.PureScript.Environment (DataDeclType(..), Environment(..), FunctionalDependency, NameKind(..), NameVisibility(..), TypeClassData(..), TypeKind(..), isDictTypeName, kindArity, makeTypeClassData, nominalRolesForKind, tyFunction)
+import Language.PureScript.Environment (DataDeclType(..), Environment(..), FunctionalDependency, NameKind(..), NameVisibility(..), TypeClassData(..), TypeKind(..), allPrimClasses, isDictTypeName, kindArity, makeTypeClassData, nominalRolesForKind, tyFunction)
 import Language.PureScript.Errors (MultipleErrors, SimpleErrorMessage(..), addHint, errorMessage, errorMessage', positionedError, rethrow, warnAndRethrow)
 import Language.PureScript.Linter (checkExhaustiveExpr)
 import Language.PureScript.Linter.Wildcards (ignoreWildcardsUnderCompleteTypeSignatures)
@@ -45,7 +45,7 @@ import Language.PureScript.TypeChecker.Synonyms as T
 import Language.PureScript.TypeChecker.Types as T
 import Language.PureScript.TypeChecker.Unify (varIfUnknown)
 import Language.PureScript.TypeClassDictionaries (NamedDict, TypeClassDictionaryInScope(..))
-import Language.PureScript.Types (Constraint(..), SourceConstraint, SourceType, Type(..), containsForAll, eqType, everythingOnTypes, overConstraintArgs, srcInstanceType, unapplyTypes)
+import Language.PureScript.Types (Constraint(..), SourceConstraint, SourceType, Type(..), containsForAll, eqType, everythingOnTypes, freeTypeVariables, getAnnForType, overConstraintArgs, srcInstanceType, unapplyTypes)
 
 addDataType
   :: (MonadState CheckState m, MonadError MultipleErrors m, MonadWriter MultipleErrors m)
@@ -398,6 +398,7 @@ typeCheckAll moduleName = traverse go
         Nothing -> internalError "typeCheckAll: Encountered unknown type class in instance declaration"
         Just typeClass -> do
           checkInstanceArity dictName className typeClass tys
+          traverse_ (checkViaType className tys) (instanceBodyTypes body)
           (deps', kinds', tys', vars) <- withFreshSubstitution $ checkInstanceDeclaration moduleName (sa, deps, className, tys)
           tys'' <- traverse replaceAllTypeSynonyms tys'
           zipWithM_ (checkTypeClassInstance typeClass) [0..] tys''
@@ -412,6 +413,18 @@ typeCheckAll moduleName = traverse go
                   if isPlainIdent dictName then Nothing else Just $ srcInstanceType ss vars className tys''
           addTypeClassDictionaries (ByModuleName moduleName) . M.singleton className $ M.singleton (tcdValue dict) (pure dict)
           return d
+
+  -- | Checks the parts of a via type that do not depend on kinds or on the
+  -- via type's instance, which are checked when the instance is derived.
+  checkViaType :: Qualified (ProperName 'ClassName) -> [SourceType] -> SourceType -> m ()
+  checkViaType className tys viaType = do
+    when (null tys || className `elem` [Libs.Generic, Libs.Newtype] || className `M.member` allPrimClasses) $
+      throwError . errorMessage $ CannotDeriveVia className tys
+    for_ (NEL.nonEmpty (freeTypeVariables viaType \\ boundTypeVariables)) $
+      throwError . errorMessage' viaSpan . FloatingViaTypeVariables className tys viaType
+    where
+    viaSpan = fst (getAnnForType viaType)
+    boundTypeVariables = foldMap freeTypeVariables tys
 
   checkInstanceArity :: Ident -> Qualified (ProperName 'ClassName) -> TypeClassData -> [SourceType] -> m ()
   checkInstanceArity dictName className typeClass tys = do

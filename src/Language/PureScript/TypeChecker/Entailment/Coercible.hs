@@ -36,9 +36,9 @@ import Data.Map qualified as M
 import Data.Set qualified as S
 
 import Language.PureScript.Crash (internalError)
-import Language.PureScript.Environment (DataDeclType(..), Environment(..), TypeKind(..), unapplyKinds)
+import Language.PureScript.Environment (DataDeclType(..), Environment(..), TypeKind(..), isDictTypeName, unapplyKinds)
 import Language.PureScript.Errors (DeclarationRef(..), ErrorMessageHint(..), ExportSource, ImportDeclarationType(..), MultipleErrors, SimpleErrorMessage(..), SourceAnn, errorMessage, UnknownsHint(..))
-import Language.PureScript.Names (ModuleName, ProperName, ProperNameType(..), Qualified(..), byMaybeModuleName, toMaybeModuleName)
+import Language.PureScript.Names (ModuleName, ProperName, ProperNameType(..), Qualified(..), byMaybeModuleName, disqualify, toMaybeModuleName)
 import Language.PureScript.TypeChecker.Kinds (elaborateKind, freshKindWithKind, unifyKinds')
 import Language.PureScript.TypeChecker.Monad (CheckState(..))
 import Language.PureScript.TypeChecker.Roles (lookupRoles)
@@ -646,7 +646,9 @@ unwrapNewtype env = go (0 :: Int) where
         -- another rule.
         , isMonoType wrappedTy -> do
             unless inScope $ do
-              tell [MissingConstructorImportForCoercible newtypeCtorName]
+              -- Type class dictionary constructors can never be imported.
+              unless (isDictTypeName (disqualify newtypeName)) $
+                tell [MissingConstructorImportForCoercible newtypeCtorName]
               throwError CannotUnwrapConstructor
             for_ fromModuleName $ flip addConstructorImportForCoercible newtypeCtorName
             let wrappedTySub = replaceAllTypeVars (zip tvs xs) wrappedTy
