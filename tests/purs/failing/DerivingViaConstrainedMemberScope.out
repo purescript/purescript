@@ -1,0 +1,23 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaConstrainedMemberScope.purs:16:13 - 16:25 (line 16, column 13 - line 16, column 25)
+
+  No type class instance was found for
+  [33m                                      [0m
+  [33m  Prim.Coerce.Coercible Int           [0m
+  [33m                        (Additive Int)[0m
+  [33m                                      [0m
+
+  Solving this instance requires the newtype constructor [33mAdditive[0m to be in scope.
+
+while solving type class constraint
+[33m                                                                             [0m
+[33m  Prim.Coerce.Coercible (forall (b :: Type). Show (Additive Int) => b -> Int)[0m
+[33m                        (forall (b :: Type). Show Total => b -> Int)         [0m
+[33m                                                                             [0m
+while checking the via type [33mAdditive Int[0m
+  for the instance type [33mTotal[0m
+
+See https://github.com/purescript/documentation/blob/master/errors/NoInstanceFound.md for more information,
+or to contribute content related to this error.
+

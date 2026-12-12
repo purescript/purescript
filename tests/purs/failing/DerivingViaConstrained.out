@@ -1,0 +1,20 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaConstrained.purs:8:13 - 8:34 (line 8, column 13 - line 8, column 34)
+
+  Cannot derive the type class instance
+  [33m                 [0m
+  [33m  Data.Eq.Eq Flag[0m
+  [33m                 [0m
+  via the type
+  [33m                       [0m
+  [33m  Eq Boolean => Boolean[0m
+  [33m                       [0m
+  since a via type cannot be quantified or constrained.
+
+while checking the via type [33mEq Boolean => Boolean[0m
+  for the instance type [33mFlag[0m
+
+See https://github.com/purescript/documentation/blob/master/errors/InvalidViaType.md for more information,
+or to contribute content related to this error.
+

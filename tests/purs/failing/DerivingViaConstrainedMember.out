@@ -1,0 +1,26 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DerivingViaConstrainedMember.purs:15:13 - 15:22 (line 15, column 13 - line 15, column 22)
+
+  No type class instance was found for
+  [33m                                           [0m
+  [33m  Prim.Coerce.Coercible (m0 (Const Int a1))[0m
+  [33m                        (m0 (Ignored a1))  [0m
+  [33m                                           [0m
+
+while solving type class constraint
+[33m                                                                                                                     [0m
+[33m  Prim.Coerce.Coercible (forall (a :: Type) (m :: Type -> Type). Applicative m => Const Int (m a) -> m (Const Int a))[0m
+[33m                        (forall (a :: Type) (m :: Type -> Type). Applicative m => Ignored (m a) -> m (Ignored a))    [0m
+[33m                                                                                                                     [0m
+while checking the via type [33mConst Int[0m
+  for the instance type [33mIgnored[0m
+
+where [33ma1[0m is a rigid type variable
+        bound at (line 15, column 13 - line 15, column 22)
+      [33mm0[0m is a rigid type variable
+        bound at (line 15, column 13 - line 15, column 22)
+
+See https://github.com/purescript/documentation/blob/master/errors/NoInstanceFound.md for more information,
+or to contribute content related to this error.
+

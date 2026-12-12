@@ -1,0 +1,14 @@
+Warning found:
+in module [33mMain[0m
+at tests/purs/warning/DeriveClauseNewtypeMissingSuperclassInstance.purs:7:19 - 7:22 (line 7, column 19 - line 7, column 22)
+
+  The derived newtype instance for
+  [33m                   [0m
+  [33m  Data.Ord.Ord Rank[0m
+  [33m                   [0m
+  does not include a derived superclass instance for [33mData.Eq.Eq[0m.
+
+
+See https://github.com/purescript/documentation/blob/master/errors/MissingNewtypeSuperclassInstance.md for more information,
+or to contribute content related to this warning.
+

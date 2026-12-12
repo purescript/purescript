@@ -1,0 +1,14 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/DeriveClauseNewtypeOnData.purs:7:19 - 7:21 (line 7, column 19 - line 7, column 21)
+
+  Cannot derive newtype instance for
+  [33m                    [0m
+  [33m  Data.Eq.Eq Celsius[0m
+  [33m                    [0m
+  Make sure this is a newtype.
+
+
+See https://github.com/purescript/documentation/blob/master/errors/InvalidNewtypeInstance.md for more information,
+or to contribute content related to this error.
+

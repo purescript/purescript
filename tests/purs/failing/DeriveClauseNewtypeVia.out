@@ -1,0 +1,10 @@
+Error found:
+at tests/purs/failing/DeriveClauseNewtypeVia.purs:7:23 - 7:26 (line 7, column 23 - line 7, column 26)
+
+  Unable to parse module:
+  Unexpected token 'via'
+
+
+See https://github.com/purescript/documentation/blob/master/errors/ErrorParsingModule.md for more information,
+or to contribute content related to this error.
+
