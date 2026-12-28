@@ -37,7 +37,7 @@ import Data.Set qualified as S
 
 import Language.PureScript.Crash (internalError)
 import Language.PureScript.Environment (DataDeclType(..), Environment(..), TypeKind(..), unapplyKinds)
-import Language.PureScript.Errors (DeclarationRef(..), ErrorMessageHint(..), ExportSource, ImportDeclarationType(..), MultipleErrors, SimpleErrorMessage(..), SourceAnn, errorMessage, UnknownsHint(..))
+import Language.PureScript.Errors (DeclarationRef(..), ErrorMessageHint(..), ExportSource(..), ImportDeclarationType(..), MultipleErrors, SimpleErrorMessage(..), SourceAnn, errorMessage, UnknownsHint(..))
 import Language.PureScript.Names (ModuleName, ProperName, ProperNameType(..), Qualified(..), byMaybeModuleName, toMaybeModuleName)
 import Language.PureScript.TypeChecker.Kinds (elaborateKind, freshKindWithKind, unifyKinds')
 import Language.PureScript.TypeChecker.Monad (CheckState(..))
@@ -699,7 +699,8 @@ lookupNewtypeConstructorInScope env currentModuleName currentModuleImports quali
   where
   isNewtypeCtorImported (_, _, importDeclType, _, exportedTypes) =
     case M.lookup newtypeName exportedTypes of
-      Just ([_], _) -> case importDeclType of
+      -- The imported module may export another type with the same name.
+      Just ([_], src) | Just (exportSourceDefinedIn src) == toMaybeModuleName newtypeModuleName -> case importDeclType of
         Implicit -> True
         Explicit refs -> any isNewtypeCtorRef refs
         Hiding refs -> not $ any isNewtypeCtorRef refs
