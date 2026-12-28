@@ -45,6 +45,7 @@ import Language.PureScript.TypeChecker.Entailment.Coercible (GivenSolverState(..
 import Language.PureScript.TypeChecker.Entailment.IntCompare (mkFacts, mkRelation, solveRelation)
 import Language.PureScript.TypeChecker.Kinds (elaborateKind, unifyKinds')
 import Language.PureScript.TypeChecker.Monad (CheckState(..), withErrorMessageHint)
+import Language.PureScript.TypeChecker.Skolems (introduceSkolemScope)
 import Language.PureScript.TypeChecker.Synonyms (replaceAllTypeSynonyms)
 import Language.PureScript.TypeChecker.Unify (freshTypeWithKind, substituteType, unifyTypes)
 import Language.PureScript.TypeClassDictionaries (NamedDict, TypeClassDictionaryInScope(..), superclassName)
@@ -244,7 +245,10 @@ entails SolverOptions{..} constraint context hints =
             -- apply the latest substitution.
             latestSubst <- lift . lift $ gets checkSubstitution
             let kinds'' = map (substituteType latestSubst) kinds'
-                tys'' = map (substituteType latestSubst) tys'
+            -- Superclasses, instance contexts and the types inside newtypes come
+            -- straight from their declarations, so a quantified type in them has no
+            -- skolem scope yet. Unification needs one.
+            tys'' <- lift . lift $ traverse (introduceSkolemScope . substituteType latestSubst) tys'
 
             -- Get the inferred constraint context so far, and merge it with the global context
             inferred <- lift get

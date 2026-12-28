@@ -79,6 +79,7 @@ If you would prefer to use different terms, please use the section below instead
 | [@jkachmar](https://github.com/jkachmar) | Joe Kachmar | [MIT license] |
 | [@joneshf](https://github.com/joneshf) | Hardy Jones | [MIT license] |
 | [@jordanmartinez](https://github.com/jordanmartinez) | Jordan Martinez | [MIT license] |
+| [@jozanek](https://github.com/jozanek) | Jozef Koval | [MIT license] |
 | [@jy14898](https://github.com/jy14898) | Joseph Young | [MIT license] |
 | [@kcsongor](https://github.com/kcsongor) | Csongor Kiss | [MIT license] |
 | [@kika](https://github.com/kika) | Kirill Pertsev | [MIT license] |
