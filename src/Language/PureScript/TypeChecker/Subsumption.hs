@@ -9,7 +9,7 @@ import Prelude
 
 import Control.Monad (when)
 import Control.Monad.Error.Class (MonadError(..))
-import Control.Monad.State.Class (MonadState(..))
+import Control.Monad.State.Class (MonadState(..), gets)
 
 import Data.Foldable (for_)
 import Data.List (uncons)
@@ -20,9 +20,9 @@ import Language.PureScript.AST (ErrorMessageHint(..), Expr(..), pattern NullSour
 import Language.PureScript.Crash (internalError)
 import Language.PureScript.Environment (tyFunction, tyRecord)
 import Language.PureScript.Errors (MultipleErrors, SimpleErrorMessage(..), errorMessage, internalCompilerError)
-import Language.PureScript.TypeChecker.Monad (CheckState, getHints, getTypeClassDictionaries, withErrorMessageHint)
+import Language.PureScript.TypeChecker.Monad (CheckState(..), getHints, getTypeClassDictionaries, withErrorMessageHint)
 import Language.PureScript.TypeChecker.Skolems (newSkolemConstant, skolemize)
-import Language.PureScript.TypeChecker.Unify (alignRowsWith, freshTypeWithKind, unifyTypes)
+import Language.PureScript.TypeChecker.Unify (alignRowsWith, freshTypeWithKind, substituteType, unifyTypes)
 import Language.PureScript.Types (RowListItem(..), SourceType, Type(..), eqType, isREmpty, replaceTypeVars, rowFromList)
 
 -- | Subsumption can operate in two modes:
@@ -122,9 +122,34 @@ subsumes' mode (TypeApp _ f1 r1) (TypeApp _ f2 r2) | eqType f1 tyRecord && eqTyp
   where
     -- Find the first property that's in the first list (of tuples) but not in the second
     firstMissingProp t1 t2 = fst <$> uncons (minusBy' (comparing rowListLabel) t1 t2)
-subsumes' mode ty1 ty2@(TypeApp _ obj _) | obj == tyRecord =
-  subsumes' mode ty2 ty1
-subsumes' mode ty1 ty2 = do
-  unifyTypes ty1 ty2
+-- An unknown can already stand for a polytype, for example if it is the type of
+-- a variable from a pattern. Instantiate the polytype here, because `unifyTypes`
+-- would skolemize it. If both types are unknowns, just unify them, so that both
+-- stand for the same polytype.
+subsumes' mode ty1@TUnknown{} ty2 | not (isUnknown ty2) = do
+  subst <- gets checkSubstitution
+  let ty1' = substituteType subst ty1
+  if isPolytype ty1'
+    then withErrorMessageHint (ErrorInSubsumption ty1' ty2) $ subsumes' mode ty1' ty2
+    else subsumesByUnifying mode ty1 ty2
+  where
+    isUnknown TUnknown{} = True
+    isUnknown _ = False
+    isPolytype ForAll{} = True
+    isPolytype ConstrainedType{} = True
+    isPolytype _ = False
+subsumes' mode ty1 ty2 = subsumesByUnifying mode ty1 ty2
+
+-- | The last case of 'subsumes'', when there is nothing left to instantiate
+subsumesByUnifying
+  :: (MonadError MultipleErrors m, MonadState CheckState m)
+  => ModeSing mode
+  -> SourceType
+  -> SourceType
+  -> m (Coercion mode)
+subsumesByUnifying mode ty1 ty2 = do
+  case ty2 of
+    TypeApp _ obj _ | obj == tyRecord -> unifyTypes ty2 ty1
+    _ -> unifyTypes ty1 ty2
   -- Nothing was elaborated, return the default coercion
   return (defaultCoercion mode)
