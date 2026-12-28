@@ -735,14 +735,20 @@ entails SolverOptions{..} constraint context hints =
 matches :: [FunctionalDependency] -> TypeClassDict -> [SourceType] -> Matched (Matching [SourceType])
 matches deps TypeClassDictionaryInScope{..} tys =
     -- First, find those types which match exactly
-    let matched = zipWith typeHeadsAreEqual tys tcdInstanceTypes in
+    let matched = zipWith typeHeadsAreEqual tys tcdInstanceTypes
+        determinedSet = foldMap (S.fromList . fdDetermined) deps
+        -- A determined argument has no influence on which instance is selected
+        undetermined = [ arg | (i, arg) <- zip [0..] $ zip3 matched tys tcdInstanceTypes, i `S.notMember` determinedSet ]
+        solved = M.unionsWith (++) [ ts | ((_, ts), _, _) <- undetermined ]
+        -- For a match, our types must be equal to the instance types under this substitution
+        substitute = replaceAllTypeVars [ (v, t) | (v, t : _) <- M.toList solved ]
+        needsInfiniteType = or [ equalOnlyIfInfinite ty (substitute instTy) | (_, ty, instTy) <- undetermined ]
+    in
     -- Now, use any functional dependencies to infer any remaining types
     if not (covers matched)
-       then if any ((==) Apart . fst) matched then Apart else Unknown
+       then if any ((==) Apart . fst) matched || needsInfiniteType then Apart else Unknown
        else -- Verify that any repeated type variables are unifiable
-            let determinedSet = foldMap (S.fromList . fdDetermined) deps
-                solved = map snd . filter ((`S.notMember` determinedSet) . fst) $ zipWith (\(_, ts) i -> (i, ts)) matched [0..]
-            in verifySubstitution (M.unionsWith (++) solved)
+            verifySubstitution solved
   where
     -- Find the closure of a set of functional dependencies.
     covers :: [(Matched (), subst)] -> Bool
@@ -810,6 +816,25 @@ matches deps TypeClassDictionaryInScope{..} tys =
     both :: (Matched (), Matching [Type a]) -> (Matched (), Matching [Type a]) -> (Matched (), Matching [Type a])
     both (b1, m1) (b2, m2) = (b1 <> b2, M.unionWith (++) m1 m2)
 
+    -- Check whether two types can only be equal if an unknown or a skolem stands for a type which contains
+    -- itself. No such type exists, so then the two types are apart.
+    equalOnlyIfInfinite :: Type a -> Type a -> Bool
+    equalOnlyIfInfinite (KindedType _ t1 _) t2                  = equalOnlyIfInfinite t1 t2
+    equalOnlyIfInfinite t1                  (KindedType _ t2 _) = equalOnlyIfInfinite t1 t2
+    equalOnlyIfInfinite (TypeApp _ h1 t1)   (TypeApp _ h2 t2)   = equalOnlyIfInfinite h1 h2 || equalOnlyIfInfinite t1 t2
+    equalOnlyIfInfinite (KindApp _ h1 t1)   (KindApp _ h2 t2)   = equalOnlyIfInfinite h1 h2 || equalOnlyIfInfinite t1 t2
+    equalOnlyIfInfinite t1                  t2                  = t1 `isInside` t2 || t2 `isInside` t1
+      where
+        isInside (TUnknown _ u)     t@TypeApp{} = t `containsUnknown` u
+        isInside (Skolem _ _ _ s _) t@TypeApp{} = t `containsSkolem` s
+        isInside _                  _           = False
+
+    containsSkolem :: Type a -> Int -> Bool
+    containsSkolem t s = everythingOnTypes (||) (\case Skolem _ _ _ s' _ -> s == s'; _ -> False) t
+
+    containsUnknown :: Type a -> Int -> Bool
+    containsUnknown t u = everythingOnTypes (||) (\case TUnknown _ u' -> u == u'; _ -> False) t
+
     -- Ensure that a substitution is valid
     verifySubstitution :: Matching [Type a] -> Matched (Matching [Type a])
     verifySubstitution mts = foldMap meet mts $> mts where
@@ -856,12 +881,6 @@ matches deps TypeClassDictionaryInScope{..} tys =
       isRCons :: Type a -> Bool
       isRCons RCons{}    = True
       isRCons _          = False
-
-      containsSkolem :: Type a -> Int -> Bool
-      containsSkolem t s = everythingOnTypes (||) (\case Skolem _ _ _ s' _ -> s == s'; _ -> False) t
-
-      containsUnknown :: Type a -> Int -> Bool
-      containsUnknown t u = everythingOnTypes (||) (\case TUnknown _ u' -> u == u'; _ -> False) t
 
 -- | Add a dictionary for the constraint to the scope, and dictionaries
 -- for all implied superclass instances.
