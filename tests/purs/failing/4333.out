@@ -1,0 +1,26 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/4333.purs:14:21 - 14:37 (line 14, column 21 - line 14, column 37)
+
+  No type class instance was found for
+  [33m                     [0m
+  [33m  Prim.Int.Compare i0[0m
+  [33m                   1 [0m
+  [33m                   GT[0m
+  [33m                     [0m
+
+while applying a function [33mgreaterThanOne[0m
+  of type [33mAdd 1 0 t1 => Compare t2 t1 GT => Proxy @Int t2 -> Proxy @Int t2[0m
+  to argument [33mp[0m
+while checking that expression [33mgreaterThanOne p[0m
+  has type [33mProxy @Int i0[0m
+in value declaration [33mgreaterThanZero[0m
+
+where [33mi0[0m is a rigid type variable
+        bound at (line 0, column 0 - line 0, column 0)
+      [33mt2[0m is an unknown type
+      [33mt1[0m is an unknown type
+
+See https://github.com/purescript/documentation/blob/master/errors/NoInstanceFound.md for more information,
+or to contribute content related to this error.
+

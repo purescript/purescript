@@ -223,6 +223,38 @@ entails SolverOptions{..} constraint context hints =
     forClassName _ ctx cn@(Qualified (ByModuleName mn) _) _ tys = concatMap (findDicts ctx cn) (ordNub (ByNullSourcePos : ByModuleName mn : map ByModuleName (mapMaybe ctorModules tys)))
     forClassName _ _ _ _ _ = internalError "forClassName: expected qualified class name"
 
+    -- A given constraint of a compiler-solved class can determine a rigid type
+    -- variable. For example, the given `Add 1 (-1) lower` implies `lower ~ 0`.
+    -- This function collects these equalities and returns a function which
+    -- replaces all such variables, or `Nothing` if there are none.
+    givenEqualities :: Environment -> InstanceContext -> Maybe (SourceType -> SourceType)
+    givenEqualities env = go . foldMap (foldMap (foldMap toList)) . M.lookup ByNullSourcePos
+      where
+        -- A replacement can make another given solvable, so start again after
+        -- each one. This terminates, because it removes a variable from all givens.
+        go :: [NamedDict] -> Maybe (SourceType -> SourceType)
+        go givens = listToMaybe (concatMap determined givens) <&> \(s, ty) ->
+          let replace = everywhereOnTypes $ \case
+                Skolem _ _ _ s' _ | s' == s -> ty
+                other -> other
+          in maybe replace (. replace) . go $ map (rewriteDict replace) givens
+
+        determined :: NamedDict -> [(Int, SourceType)]
+        determined given = do
+          -- With an empty context, only compiler-solved classes have dictionaries.
+          solved <- forClassName env M.empty (tcdClassName given) (tcdInstanceKinds given) (tcdInstanceTypes given)
+          -- A dictionary with dependencies is only a partial solution.
+          guard . null $ tcdDependencies solved
+          (Skolem _ _ _ s _, ty) <- zip (tcdInstanceTypes given) (tcdInstanceTypes solved)
+          guard . not $ ty `containsSkolem` s
+          pure (s, ty)
+
+    rewriteGivens :: (SourceType -> SourceType) -> InstanceContext -> InstanceContext
+    rewriteGivens rewrite = M.adjust (M.map (M.map (fmap (rewriteDict rewrite)))) ByNullSourcePos
+
+    rewriteDict :: (SourceType -> SourceType) -> NamedDict -> NamedDict
+    rewriteDict rewrite dict = dict { tcdInstanceTypes = map rewrite (tcdInstanceTypes dict) }
+
     ctorModules :: SourceType -> Maybe ModuleName
     ctorModules (TypeConstructor _ (Qualified (ByModuleName mn) _)) = Just mn
     ctorModules (TypeConstructor _ (Qualified (BySourcePos _) _)) = internalError "ctorModules: unqualified type name"
@@ -262,9 +294,10 @@ entails SolverOptions{..} constraint context hints =
                 Nothing -> throwError . errorMessage $ UnknownClass className'
                 Just tcd -> pure tcd
 
-            dicts <- lift . lift $ forClassNameM env (combineContexts context inferred) className' kinds'' tys''
+            let fullContext = combineContexts context inferred
+                equalities = givenEqualities env fullContext
 
-            let (catMaybes -> ambiguous, instances) = partitionEithers $ do
+                findInstances ctx tys = lift . lift $ forClassNameM env ctx className' kinds'' tys <&> \dicts -> partitionEithers $ do
                   chain :: NonEmpty TypeClassDict <-
                            NEL.groupBy ((==) `on` tcdChain) $
                            sortOn (tcdChain &&& tcdIndex)
@@ -272,7 +305,7 @@ entails SolverOptions{..} constraint context hints =
                   -- process instances in a chain in index order
                   let found = for (tails1 chain) $ \(tcd :| tl) ->
                                 -- Make sure the type unifies with the type in the type instance definition
-                                case matches typeClassDependencies tcd tys'' of
+                                case matches typeClassDependencies tcd tys of
                                   Apart        -> Right ()                   -- keep searching
                                   Match substs -> Left (Right (substs, tcd)) -- found a match
                                   Unknown ->
@@ -281,6 +314,12 @@ entails SolverOptions{..} constraint context hints =
                                     else Left (Left (tcdToInstanceDescription tcd)) -- can't continue with this chain yet, need proof of apartness
 
                   lefts [found]
+
+            -- If no instance matches the types as they are, use the equalities
+            -- which the givens imply, and try again.
+            (catMaybes -> ambiguous, instances) <- findInstances fullContext tys'' >>= \case
+              (_, []) | Just rewrite <- equalities -> findInstances (rewriteGivens rewrite fullContext) (map rewrite tys'')
+              found -> pure found
             solution <- lift . lift
               $ unique kinds'' tys'' ambiguous instances
               $ unknownsInAllCoveringSets (fst . (typeClassArguments !!)) typeClassMembers tys'' typeClassCoveringSets
@@ -296,9 +335,15 @@ entails SolverOptions{..} constraint context hints =
                 let subst = fmap (headDef $ internalError "entails: empty substitution") substs
                 currentSubst <- lift . lift $ gets checkSubstitution
                 subst' <- lift . lift $ withFreshTypes tcd (fmap (substituteType currentSubst) subst)
-                lift . lift $ zipWithM_ (\t1 t2 -> do
-                  let inferredType = replaceAllTypeVars (M.toList subst') t1
-                  unifyTypes inferredType t2) (tcdInstanceTypes tcd) tys''
+                let unifyWithInstance unify = zipWithM_ (\t1 t2 -> do
+                      let inferredType = replaceAllTypeVars (M.toList subst') t1
+                      unify inferredType t2) (tcdInstanceTypes tcd) tys''
+                    unifyRewritten rewrite t1 t2 = do
+                      sub <- gets checkSubstitution
+                      (unifyTypes `on` rewrite . substituteType sub) t1 t2
+                -- As above, only use the equalities if the types as they are do not unify.
+                lift . lift $ unifyWithInstance unifyTypes `catchError` \err ->
+                  maybe (throwError err) (unifyWithInstance . unifyRewritten) equalities
                 currentSubst' <- lift . lift $ gets checkSubstitution
                 let subst'' = fmap (substituteType currentSubst') subst'
                 -- Solve any necessary subgoals
@@ -857,11 +902,11 @@ matches deps TypeClassDictionaryInScope{..} tys =
       isRCons RCons{}    = True
       isRCons _          = False
 
-      containsSkolem :: Type a -> Int -> Bool
-      containsSkolem t s = everythingOnTypes (||) (\case Skolem _ _ _ s' _ -> s == s'; _ -> False) t
-
       containsUnknown :: Type a -> Int -> Bool
       containsUnknown t u = everythingOnTypes (||) (\case TUnknown _ u' -> u == u'; _ -> False) t
+
+containsSkolem :: Type a -> Int -> Bool
+containsSkolem t s = everythingOnTypes (||) (\case Skolem _ _ _ s' _ -> s == s'; _ -> False) t
 
 -- | Add a dictionary for the constraint to the scope, and dictionaries
 -- for all implied superclass instances.
