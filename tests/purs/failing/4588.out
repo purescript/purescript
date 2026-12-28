@@ -1,0 +1,21 @@
+Error found:
+in module [33mMain[0m
+at tests/purs/failing/4588.purs:9:11 - 9:17 (line 9, column 11 - line 9, column 17)
+
+  No type class instance was found for
+  [33m                              [0m
+  [33m  Prim.Coerce.Coercible T     [0m
+  [33m                        String[0m
+  [33m                              [0m
+
+  Solving this instance requires the newtype constructor [33mT[0m to be in scope.
+
+while checking that type [33mforall (a :: Type) (b :: Type). Coercible @Type a b => a -> b[0m
+  is at least as general as type [33mT -> String[0m
+while checking that expression [33mcoerce[0m
+  has type [33mT -> String[0m
+in value declaration [33munwrapA[0m
+
+See https://github.com/purescript/documentation/blob/master/errors/NoInstanceFound.md for more information,
+or to contribute content related to this error.
+
