@@ -33,6 +33,20 @@ packages:
   original:
     hackage: aeson-better-errors-0.9.1.3
 - completed:
+    hackage: crypton-1.1.5@sha256:792068de19ec3e75367ba52f5bb68c2b01f76182f9d38d9fcb6eccfece8f5228,15142
+    pantry-tree:
+      sha256: 6b79d152f427e882a5b70b5982f700170785f72a54dceaa8e05f64e7172070ab
+      size: 23414
+  original:
+    hackage: crypton-1.1.5
+- completed:
+    hackage: ram-0.22.1@sha256:ae1111ae126f1c89f54ff6d616d25a78db0db6e1e76e20a13d1526dc6afe37e8,2814
+    pantry-tree:
+      sha256: af7847577924b07015c1ec920c03f32b712cc5bade512923e94b5e0fa238bedd
+      size: 2285
+  original:
+    hackage: ram-0.22.1
+- completed:
     name: cheapskate
     pantry-tree:
       sha256: b130a35ad29a61ac64c2d29bb09309ddf07b139342c67ef01ccc59ad4167d529
